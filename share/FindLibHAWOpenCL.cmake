@@ -31,10 +31,12 @@
 
 find_path(LibHAWOpenCL_INCLUDE_DIR
   NAMES HAWOpenCL.h
+  PATHS /usr/local/include ENV HAWOPENCL_INC_DIR
   )
 
 find_library(LibHAWOpenCL_LIBRARY
   NAMES HAWOpenCL libHAWOpenCL
+  PATHS /usr/local/lib /usr/local/lib64 ENV HAWOPENCL_LIB_DIR
   )
 
 # Extract the version number from the header.
