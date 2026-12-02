@@ -6,6 +6,8 @@ include(CheckCSourceCompiles)
 include(CheckIncludeFiles)
 include(FindOpenCL)
 
+set (HAWOPENCL_TARGET_OPENCL_VERSION ${OpenCL_VERSION_MAJOR}${OpenCL_VERSION_MINOR}0) # This appended zero is intentional
+
 include(FindOpenGL)
 
 # The version number.
