@@ -32,6 +32,7 @@ typedef enum {
     HAW_VERSION_2_1,
     HAW_VERSION_2_2,
     HAW_VERSION_3_0,
+    HAW_VERSION_3_1,
 } haw_opencl_version_t;
 
 static haw_opencl_version_t haw_platform_opencl_version = 0;
@@ -67,6 +68,8 @@ static haw_opencl_version_t opencl_platform_supports_init(cl_platform_id platfor
 
     if (NULL != strstr(platform_version, "OpenCL 3.0"))
         haw_platform_opencl_version = HAW_VERSION_3_0;
+    if (NULL != strstr(platform_version, "OpenCL 3.1"))
+        haw_platform_opencl_version = HAW_VERSION_3_1;
 
     free (platform_version);
 
@@ -106,6 +109,8 @@ static haw_opencl_version_t opencl_device_supports_init(cl_device_id device) {
 
     if (NULL != strstr(device_version, "OpenCL 3.0"))
         haw_device_opencl_version = HAW_VERSION_3_0;
+    if (NULL != strstr(device_version, "OpenCL 3.1"))
+        haw_device_opencl_version = HAW_VERSION_3_1;
 
     free (device_version);
     return haw_device_opencl_version;
@@ -361,12 +366,12 @@ static void opencl_print_device_partition_affinity_domain(cl_device_id device __
         char * str;
         char * description;
     } modes[] = {
-        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_NUMA),               "ompute units that share a NUMA node"},
-        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_L4_CACHE),           "XXX"},
-        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_L3_CACHE),           "XXX"},
-        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_L2_CACHE),           "XXX"},
-        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_L1_CACHE),           "XXX"},
-        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_NEXT_PARTITIONABLE), "XXX"},
+        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_NUMA),               "Compute units that share a NUMA node"},
+        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_L4_CACHE),           "Split device into sub-devices with compute units sharing a level 4 data cache"},
+        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_L3_CACHE),           "Split device into sub-devices with compute units sharing a level 3 data cache"},
+        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_L2_CACHE),           "Split device into sub-devices with compute units sharing a level 1 data cache"},
+        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_L1_CACHE),           "Split device into sub-devices with compute units sharing a level 1 data cache"},
+        {OPENCL_NAME(CL_DEVICE_AFFINITY_DOMAIN_NEXT_PARTITIONABLE), "Split device into sub-devices with next partitionable affinity domain"},
     };
     const int modes_max = sizeof(modes)/sizeof(modes[0]);
 
@@ -844,10 +849,19 @@ opencl_devinfo_t opencl_devinfo[] = {
 // This should actually be called only for devices > CL_VERSION_2_0
 #if defined (CL_VERSION_2_0)
     {OPENCL_NAME(CL_DEVICE_SVM_CAPABILITIES),
-        "Describes the vairous shared virtual memory (SVM) memory allocation types the device supports. This is a bit-field that describes a combination of the following values: CL_DEVICE_SVM_COARSE_GRAIN_BUFFER, CL_DEVICE_SVM_FINE_GRAIN_BUFFER, CL_DEVICE_SVM_FINE_GRAIN_SYSTEM, CL_DEVICE_SVM_ATOMICS",
+        "Describes the various shared virtual memory (SVM) memory allocation types the device supports. This is a bit-field that describes a combination of the following values: CL_DEVICE_SVM_COARSE_GRAIN_BUFFER, CL_DEVICE_SVM_FINE_GRAIN_BUFFER, CL_DEVICE_SVM_FINE_GRAIN_SYSTEM, CL_DEVICE_SVM_ATOMICS",
         0,
         CL_PRINT_SPECIFIC,
         opencl_print_device_svm_capabilities
+    },
+#endif
+
+#if defined (CL_VERSION_3_1)
+    {OPENCL_NAME(CL_DEVICE_MAX_WORK_GROUP_SIZES),
+        "The maximum number of work-items that can be specified in each dimension of a work-group to clEnqueueNDRangeKernel.  Returns n size_t values, where n is the value returned by the query for CL_DEVICE_MAX_WORK_ITEM_DIMENSIONS.  The minimum value is (1, 1, 1).",
+        0,
+        CL_PRINT_SPECIFIC,
+        opencl_print_device_max_work_group_sizes
     },
 #endif
 
@@ -960,13 +974,13 @@ int opencl_print_platform(cl_platform_id cl_platform)
 #if defined(CL_VERSION_3_0)
     {
         // The platform numeric version is available with OpenCL 3.0
-        if (!opencl_platform_supports_version(HAW_VERSION_3_0))) {
+        if (!opencl_platform_supports_version(HAW_VERSION_3_0)) {
             printf ("\tNumeric Version: Not supported (requires OpenCL 3.0 and above)\n");
         } else {
             cl_version platform_version;
             
             err = clGetPlatformInfo(cl_platform, CL_PLATFORM_NUMERIC_VERSION,
-                                    sizeof(cl_version), &cl_numeric_version, NULL);
+                                    sizeof(cl_version), &platform_version, NULL);
             if (CL_SUCCESS != err)
                 FATAL_ERROR("clGetPlatformInfo", err);
             printf ("\tNumeric Version: %d.%d.%d\n",
@@ -975,8 +989,9 @@ int opencl_print_platform(cl_platform_id cl_platform)
                     CL_VERSION_PATCH(platform_version));
         }
     }
+
     {
-        if (!opencl_platform_supports_version(HAW_VERSION_3_0))) {
+        if (!opencl_platform_supports_version(HAW_VERSION_3_0)) {
             printf ("\tExtensions with Versions: Not supported (requires OpenCL 3.0 and above)\n");
         } else {
             size_t num;
@@ -991,8 +1006,8 @@ int opencl_print_platform(cl_platform_id cl_platform)
                                     num, &ext_version, NULL);
             if (CL_SUCCESS != err)
                 FATAL_ERROR("clGetPlatformInfo", err);
-            printf ("\tExtensions with Versions: ");
-            for (i = 0; i < num; i++)
+            printf ("\tExtensions with Versions num:%d: ", num);
+            for (int i = 0; i < num; i++)
                 printf("%s (%d.%d.%d)%s",
                         ext_version[i].name, 
                         CL_VERSION_MAJOR(ext_version[i].version),
