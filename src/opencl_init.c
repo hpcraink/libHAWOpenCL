@@ -33,13 +33,15 @@
 
 #include "HAWOpenCL.h"
 
+static int createCommandQueue(const cl_platform_id platform, cl_context * context, cl_device_id * device_id, cl_command_queue * cq) __HAW_OPENCL_ATTR_NONNULL__(1, 2, 3);
+
 int opencl_init(const cl_device_type on_device_type,
         cl_device_id preferred_device_id,
         cl_device_id * device_id,
         cl_context * context,
         cl_command_queue * command_queue) {
-    unsigned int platform;
-    int err;
+    int platform;
+    cl_int err;
     cl_uint num_platform;
     cl_uint num_device;
     cl_platform_id * cl_platform;
@@ -320,18 +322,30 @@ int opencl_init(const cl_device_type on_device_type,
     // Create a command queue to issue commands to this device;
     // Might want to check, if CL_QUEUE_PROFILING_ENABLE is reducing performance...
     // This property is mandatory, anyhow!
+    createCommandQueue(cl_platform[platform], context, device_id, command_queue);
+
+    free(cl_platform);
+
+    return CL_SUCCESS;
+}
+
+static int createCommandQueue(const cl_platform_id platform, cl_context * context, cl_device_id * device_id, cl_command_queue * command_queue) {
+    cl_int err;
     cl_command_queue_properties properties = CL_QUEUE_PROFILING_ENABLE;
-#if defined(CL_VERSION_2_0)
+
+#if !defined(CL_VERSION_2_0) || CL_VERSION_2_0 != 1
+#error CL_VERSION_2_* is NOT defined: XXX We need to set queue profiling and out-of-order execution
+    // We have OpenCL v1.x, we may check for the extensions in order to set the properties
     char * platform_extensions;
     size_t len;
-    err = clGetPlatformInfo(cl_platform[platform], CL_PLATFORM_EXTENSIONS,
-                            0, NULL, &len);
+    // Get the supported Platform extensions (CL_QUEUE_PROFILING_ENABLE must be supported and CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE)
+    err = clGetPlatformInfo(platform, CL_PLATFORM_EXTENSIONS, 0, NULL, &len);
     if (CL_SUCCESS != err)
         FATAL_ERROR("clGetPlatformInfo", err);
     platform_extensions = (char*) malloc(len);
     if (NULL == platform_extensions)
         FATAL_ERROR("malloc", ENOMEM);    
-    err = clGetPlatformInfo(cl_platform[platform], CL_PLATFORM_EXTENSIONS,
+    err = clGetPlatformInfo(platform, CL_PLATFORM_EXTENSIONS,
                             len, platform_extensions, NULL);
     if (CL_SUCCESS != err)
         FATAL_ERROR("clGetPlatformInfo", err);
@@ -339,20 +353,19 @@ int opencl_init(const cl_device_type on_device_type,
     platform_extensions[len-1] = '\0';
 
     // Let's call the (deprecated) function, if we're on OpenCL < 2.0
-    if (NULL == strstr(platform_extensions, "cl_khr_create_command_queue")) {
-        *command_queue = clCreateCommandQueue(*context, *device_id, properties, &err);
-    } else {
+    if (NULL != strstr(platform_extensions, "cl_khr_create_command_queue")) {
         cl_queue_properties  qp[] = {CL_QUEUE_PROPERTIES, properties, 0};
-        *command_queue = clCreateCommandQueueWithProperties(*context, *device_id, qp, &err);
+        pfn_clCreateCommandQueueKHR = clGetExtensionFunctionAddressForPlatform(platform, "clCreateCommandQueueKHR");
+        *command_queue = pfn_clCreateCommandQueueKHR(*context, *device_id, qp, &err);
+    } else {
+        *command_queue = clCreateCommandQueue(*context, *device_id, properties, &err);
     }
 #else
-    *command_queue = clCreateCommandQueue(*context, *device_id, properties, &err);
+    cl_queue_properties  qp[] = {CL_QUEUE_PROPERTIES, properties, 0};
+    *command_queue = clCreateCommandQueueWithProperties(*context, *device_id, qp, &err);
 #endif
     if (!*command_queue || err != CL_SUCCESS)
         FATAL_ERROR("clCreateCommandQueue*", err);
 
-    free(cl_platform);
-
     return CL_SUCCESS;
 }
-
